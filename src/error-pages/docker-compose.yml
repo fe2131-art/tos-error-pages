@@ -1,0 +1,68 @@
+# Error Pages 4.2 TOS 7 Docker application (#1008).
+# Bootcheck NOT run yet (script drafted at
+# hidden_files/scripts-prep-error-pages/test_error-pages_nonroot.sh;
+# execution is the next run's job).
+# Official upstream image (tarampampam/error-pages on Docker Hub),
+# version-pinned to the 4.2 tag for amd64 and arm64 (verified from the
+# Docker Hub API 2026-12-20: amd64 4,347,297 B, arm64 3,950,264 B,
+# manifest digests sha256:6a63be2a... / sha256:74b25ea4...,
+# index digest sha256:1ce7f4f89bfc...), not latest. The image is bundled
+# unmodified. Error Pages is MIT licensed (upstream LICENSE bundled
+# verbatim as upstream-LICENSE.txt, 1,084 B).
+# It is a tiny HTTP server that serves clean, themeable, localized
+# error pages (HTML, JSON, XML, plain text; 15+ languages) for reverse
+# proxies such as Nginx and Traefik: request /404, /503.html or send
+# an X-Code header and it renders the matching page. Single container,
+# port 8080, no login by design. See research/terramaster-apps-1008.md.
+# Non-root by upstream design: the stock image is built FROM scratch
+# and declares USER 10001:10001 (appuser) with ENTRYPOINT
+# ["/bin/error-pages"] (Dockerfile, master, read 2026-12-20). No
+# entrypoint override is used here; compose repeats the same uid
+# explicitly (V1 gate). No root-only operation exists: startup is a
+# single static Go binary, port 8080 is a high port, templates are
+# embedded in the binary (no custom-template files are loaded), and
+# app.go contains no file writes at all. /proc and /sys are not used.
+# Stateless: the server keeps nothing on disk, so there is NO appdata
+# volume and NO D18 risk (there is no data directory a review lab
+# could create root-owned). Restarting the container loses nothing.
+# No wrapper is needed and none is used.
+# SEND_SAME_HTTP_CODE=true: upstream defaults to always answering
+# HTTP 200 (correct when a reverse proxy replaces only the body), but
+# a standalone TOS install is a direct backend, so the response code
+# must match the rendered error code (README, "HTTP status code of
+# the response" section). LOG_LEVEL/LOG_FORMAT repeat the image
+# defaults explicitly. HTTP_PORT=8080 is the container port the
+# image healthcheck reads via --port-env.
+# Healthcheck is the image's own probe (Dockerfile HEALTHCHECK):
+# /bin/httpcheck against /healthz, which always returns 200 OK.
+# No authentication, no accounts, no default password (by design:
+# an error-page renderer holds no user data). No telemetry, no
+# update check, no outbound connections (no client calls in app.go /
+# flags.go / server.go as read 2026-12-20). Plain HTTP by design;
+# trusted LAN only.
+version: "3.8"
+
+services:
+  __APP_ID__:
+    image: tarampampam/error-pages:4.2
+    container_name: __APP_ID__
+    restart: unless-stopped
+    user: "10001:10001"
+    ports:
+      - "19623:8080"
+    environment:
+      - LOG_LEVEL=info
+      - LOG_FORMAT=json
+      - HTTP_PORT=8080
+      - SEND_SAME_HTTP_CODE=true
+    healthcheck:
+      test: ["CMD", "/bin/httpcheck", "--port-env", "HTTP_PORT", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+x-app-meta:
+  web:
+    port: 19623
+    protocol: http
